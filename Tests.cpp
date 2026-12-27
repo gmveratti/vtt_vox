@@ -253,12 +253,61 @@ void calibration() {
     }
     check(advice.flags == 3 && abs(advice.tone[0]) <= 1.051f, "clip and uncertain noise");
 }
+void regressions() {
+    auto run = [](Values p, int block, bool drain) {
+        Engine engine;
+        engine.prepare(48000, 1);
+        Advice advice;
+        Audio samples(96000), side(samples);
+        for (int i = 0; i < int(samples.size()); ++i) {
+            samples[i] = .11f * sin(2 * pi * 193 * i / 48000) + .04f * sin(2 * pi * 3300 * i / 48000);
+            side[i] = samples[i] * 4;
+        }
+        for (int i = 0; i < int(samples.size()); i += block) {
+            float *ptr[]{samples.data() + i};
+            engine.process(ptr, min(block, int(samples.size()) - i), p, side.data() + i, &advice);
+            if (drain) advice.drain();
+        }
+        return samples;
+    };
+    auto p = preset(0);
+    auto control = run(p, 257, true);
+    p[widSolo] = 1;
+    check(run(p, 64, true) == control && rms(control) > .001, "mono width solo");
+    p[widSolo] = 0;
+    p[context] = 1;
+    auto live = run(p, 64, true);
+    check(live != control && live == run(p, 1024, false), "mix listen offline parity");
+    p[serialOn] = 1;
+    auto dual = run(p, 64, false);
+    check(dual != live && isfinite(rms(dual)), "serial mode");
+    p[harSolo] = 1;
+    auto velvet = run(p, 257, true);
+    p[colourMode] = 1;
+    auto edge = run(p, 257, true);
+    p[colourMode] = 2;
+    auto bloom = run(p, 257, true);
+    check(velvet != edge && edge != bloom && bloom != velvet && rms(velvet) > 0 &&
+          rms(edge) > 0 && rms(bloom) > 0, "harmonic profiles");
+    Advice advice;
+    advice.begin();
+    Frame frame;
+    frame.ticket = advice.ticket;
+    frame.power = frame.band[1] = .01f;
+    frame.spectrum[10] = .004f;
+    for (int i = 0; i < 80; ++i) advice.push(frame);
+    advice.drain();
+    check(advice.resonanceHz == 3040 && advice.tone[2] < 0, "persistent spectral peak");
+    cout << "Mono solo, offline parity, serial, colours and spectral peak passed\n";
+}
 int main() {
     _mm_setcsr(_mm_getcsr() | 0x8040);
     cout << unitbuf;
     cleanTest();
+    regressions();
     probes();
     calibration();
     proof();
     matrix();
 }
+

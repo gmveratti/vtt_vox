@@ -10,6 +10,8 @@ static State::ParameterLayout layout() {
         ParameterID id{s.id, 1};
         if (i == style)
             list.add(std::make_unique<AudioParameterChoice>(id, s.name, StringArray(names, 7), 0));
+        else if (i == colourMode)
+            list.add(std::make_unique<AudioParameterChoice>(id, s.name, StringArray{"Velvet", "Edge", "Bloom"}, 0));
         else if (i > style)
             list.add(std::make_unique<AudioParameterBool>(id, s.name, s.init > 0));
         else {
@@ -30,6 +32,7 @@ class Processor final : public AudioProcessor {
     Advice advice;
     State state{*this, nullptr, "VTTVOX", layout()};
     std::atomic<float> meters[4]{};
+    std::atomic<bool> stereo{true};
     std::atomic<bool> hasSide{false};
     std::atomic<float> other[countKeys]{};
     std::atomic<bool> bank{false};
@@ -87,6 +90,7 @@ class Processor final : public AudioProcessor {
                (b.inputBuses.size() < 2 || b.inputBuses[1].size() <= 2);
     }
     void prepareToPlay(double fs, int) override {
+        stereo = getMainBusNumOutputChannels() == 2;
         engine.prepare(float(fs), getMainBusNumOutputChannels());
         advice.cancel();
         advice.masks = 0;

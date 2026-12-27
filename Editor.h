@@ -89,9 +89,16 @@ struct Finish : LookAndFeel_V4 {
             }
         }
         metal(.68f * R, Colour(0xff484c50), Colour(0xff191b1f));
-        g.setColour(Colours::white.withAlpha(.08f));
-        for (int i = 0; i < 22; i++)
-            g.drawEllipse(circle((.66f - .009f * i) * R), .5f);
+        // Machined rim with opposing highlights and an inset face.
+        for (int i = 0; i < 12; ++i) {
+            float radius = (.675f - .009f * i) * R;
+            arc(radius, -.95f, .72f, .65f, ivory.withAlpha(i % 2 ? .12f : .035f));
+            arc(radius, 2.2f, 4.2f, .7f, ink.withAlpha(.32f));
+        }
+        if (!slider.isEnabled()) {
+            g.setColour(ink.withAlpha(.55f));
+            g.fillEllipse(circle(.8f * R));
+        }
         g.setColour(hero ? ivory : copper);
         radial(angle, .46f * R, .715f * R, std::max(2.f, .033f * R));
         if (hero) {
@@ -110,7 +117,9 @@ class Panel final : public AudioProcessorEditor, private Timer {
     TextButton buttons[countKeys];
     std::unique_ptr<State::SliderAttachment> sliders[style];
     std::unique_ptr<State::ButtonAttachment> toggles[countKeys];
-    ComboBox presets, page;
+    ComboBox presets, page, colour;
+    std::unique_ptr<State::ComboBoxAttachment> colourAttachment;
+    float spectrum[bins]{};
     TextButton detail{"DETAIL"}, ab{"A  /  B"}, learn{"LEARN"}, apply{"Apply"}, undo{"Undo"};
     Values saved{};
     bool expanded = false, canUndo = false;
@@ -134,6 +143,16 @@ class Panel final : public AudioProcessorEditor, private Timer {
             reading[i] = std::max(reading[i] * .84f, proc.meters[i].exchange(0));
         auto &a = proc.advice;
         int st = a.status.load();
+        const bool canWiden = proc.stereo.load();
+        knobs[width].setEnabled(canWiden);
+        for (int key : {widMute, widSolo, mod})
+            buttons[key].setEnabled(canWiden);
+        bool serial = buttons[serialOn].getToggleState();
+        for (int key : {ratio, attack, release, knee})
+            knobs[key].setEnabled(!serial);
+        for (int i = 0; i < bins; ++i)
+            spectrum[i] = std::max(.89f * spectrum[i], unit((.5f * db(a.display[i].exchange(0.f)) + 72) / 72));
+        repaint(box(120, 90, 155, 38));
         learn.setButtonText(st == 1 ? "Cancel" : "LEARN");
         apply.setEnabled(st == 2);
         undo.setEnabled(canUndo);
@@ -152,6 +171,8 @@ class Panel final : public AudioProcessorEditor, private Timer {
                    "    Pres " + String(proposal()[presence], 1) + "    Air " + String(proposal()[air], 1);
             line2 = "RMS " + String(a.level.load(), 1) + "   Peak " + String(a.peak.load(), 1) +
                     "   Crest " + String(a.crest.load(), 1) + " dB";
+            if (a.resonanceHz.load() > 0)
+                line2 += "   Peak band " + String(a.resonanceHz.load()) + " Hz";
             if (flags & 1)
                 line2 += "   Noise uncertain";
             if (flags & 2)
@@ -215,7 +236,7 @@ class Panel final : public AudioProcessorEditor, private Timer {
                 return t.replaceCharacter(',', '.').getDoubleValue();
             };
         }
-        for (int i = style + 1; i < countKeys; i++) {
+        for (int i = style + 1; i < colourMode; i++) {
             auto &b = buttons[i];
             addChildComponent(b);
             b.setButtonText(specs[i].name);
@@ -226,6 +247,11 @@ class Panel final : public AudioProcessorEditor, private Timer {
             addAndMakeVisible(b);
         addAndMakeVisible(presets);
         addChildComponent(page);
+        addChildComponent(colour);
+        colour.addItemList({"Velvet", "Edge", "Bloom"}, 1);
+        colour.setName("Harmonic profile");
+        colourAttachment = std::make_unique<State::ComboBoxAttachment>(
+            proc.state, specs[colourMode].id, colour);
         for (int i = 0; i < 7; i++)
             presets.addItem(names[i], i + 1);
         presets.onChange = [this] { proc.load(preset(presets.getSelectedId() - 1)); };
@@ -293,6 +319,7 @@ class Panel final : public AudioProcessorEditor, private Timer {
         dial(input, 123, 168, 146, 167);
         dial(output, 731, 168, 146, 167);
         page.setVisible(expanded);
+        colour.setVisible(false);
         auto row = [&](std::initializer_list<int> ids, std::initializer_list<int> switches) {
             int n = int(ids.size()), left = expanded ? 193 : 24, step = (976 - left) / n;
             int j = 0;
@@ -313,12 +340,13 @@ class Panel final : public AudioProcessorEditor, private Timer {
                 row({cut, body, bodyHz, presence, presHz, air, airHz}, {hpOn, eqOn});
                 break;
             case 2:
-                row({target, thresh, ratio, attack, release, knee, makeup}, {levelOn, compOn});
+                row({target, thresh, ratio, attack, release, knee, makeup}, {levelOn, compOn, serialOn});
                 break;
             case 3:
                 row({ess, essHz, essThr, drive}, {essOn, listen, satOn});
                 break;
             case 4:
+                show(colour, 20, 582, 167, 34);
                 row({density, harm, width}, {denMute, denSolo, harMute, harSolo, widMute, widSolo, mod});
                 break;
             case 5:
@@ -361,7 +389,16 @@ class Panel final : public AudioProcessorEditor, private Timer {
         logo.closeSubPath();
         g.setColour(copper);
         g.fillPath(logo);
-        label("VTT VOX", 78, 11, 133, 48, 30);
+        label("TT VOX", 68, 12, 102, 48, 30);
+        label("INPUT SPECTRUM", 123, 78, 146, 15, 11, muted);
+        for (int k = 0; k < bins; ++k) {
+            int x = 130 + 9 * k;
+            g.setColour(ink);
+            g.fillRect(x, 96, 6, 25);
+            int height = roundToInt(25 * spectrum[k]);
+            g.setColour(k < 6 ? copper : mint);
+            g.fillRect(x, 121 - height, 6, height);
+        }
         label("0", 366, 354, 42, 20, 14, muted);
         label("100", 592, 354, 42, 20, 14, muted);
         label("INPUT", 128, 129, 136, 24, 16);
@@ -383,7 +420,7 @@ class Panel final : public AudioProcessorEditor, private Timer {
             }
             label(reading[i] > 1e-6 ? String(db(reading[i]), 1) : "-inf", x - 26, 378, 74, 21, 15);
             int sx = i ? 731 : 123;
-            label(i ? "DE-ESS" : "CLEAN GR", sx, 350, 146, 21, 13, muted);
+            label(i ? "DE-ESS" : (buttons[serialOn].getToggleState() ? "FET + OPTO GR" : "CLEAN GR"), sx, 350, 146, 21, 13, muted);
             label(String(reading[2 + i], 1) + " dB", sx, 371, 146, 24, 19, copper);
         }
         if (expanded)
@@ -392,7 +429,7 @@ class Panel final : public AudioProcessorEditor, private Timer {
             if (knobs[i].isVisible()) {
                 auto r = knobs[i].getBounds();
                 int x = roundToInt(r.getX() / scale), w = roundToInt(r.getWidth() / scale);
-                label(specs[i].name, x, 443, w, 24, expanded ? 14.f : 17.f);
+                label(i == width && !proc.stereo.load() ? "Width / mono" : specs[i].name, x, 443, w, 24, expanded ? 14.f : 17.f);
                 if (!expanded && i != space) {
                     g.setColour(Colours::white.withAlpha(.08f));
                     g.fillRect(x + w, 470, 1, 130);

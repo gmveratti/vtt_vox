@@ -58,7 +58,9 @@ namespace vox {
     X(widMute, "W mute", 0, 1, 0, "") \
     X(widSolo, "W solo", 0, 1, 0, "") \
     X(mod, "Motion", 0, 1, 1, "") \
-    X(context, "Mix Listen", 0, 1, 0, "")
+    X(context, "Mix Listen", 0, 1, 0, "") \
+    X(serialOn, "FET + Opto", 0, 1, 0, "") \
+    X(colourMode, "Colour", 0, 2, 0, "")
 // clang-format on
 #define KEY(k, n, l, h, v, u) k,
 enum Key { VOX_CONTROLS(KEY) countKeys };

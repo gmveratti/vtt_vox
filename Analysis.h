@@ -3,18 +3,23 @@
 #include <thread>
 #include <chrono>
 namespace vox {
+inline constexpr float spectrumHz[] = {95, 135, 190, 270, 380, 540, 760, 1080, 1520, 2160, 3040, 4320, 6080, 8640, 12160};
+inline constexpr int bins = int(std::size(spectrumHz));
 struct Frame {
+    float spectrum[bins]{};
     float power = 0, peak = 0, clip = 0, band[5]{}, music[5]{};
     int ticket = 0;
     bool side = false;
 };
 struct Analyzer {
-    Filter v[5], m[5];
+    Filter v[5], m[5], detail[bins];
     Frame f;
     int n = 0, length = 0;
     static constexpr float centres[] = {165, 370, 1100, 3300, 7400};
     void init(float fs) {
         length = int(fs * .1f);
+        for (int i = 0; i < bins; ++i)
+            detail[i].tune(fs, spectrumHz[i], Filter::BP, 2.85f);
         for (int i = 0; i < 5; i++)
             v[i].tune(fs, centres[i], Filter::BP, 1.25f);
         std::copy_n(v, 5, m);
@@ -25,6 +30,8 @@ struct Analyzer {
             f = {};
             f.ticket = ticket;
         }
+        for (int i = 0; i < bins; ++i)
+            f.spectrum[i] += sq(detail[i].run(x));
         f.power += x * x;
         f.peak = std::max(f.peak, std::abs(x));
         f.clip += std::abs(x) >= .999f;
@@ -36,6 +43,7 @@ struct Analyzer {
             return false;
         f.side = available;
         f.power /= n;
+        for (auto &v : f.spectrum) v /= n;
         f.clip /= n;
         for (int i = 0; i < 5; i++) {
             f.band[i] /= n;
@@ -48,10 +56,43 @@ struct Analyzer {
         return true;
     }
 };
+// Audio clock only. The worker may lag or skip frames without changing the mix.
+struct MaskTracker {
+    int paired = 0, bits = 0;
+    float mask[5]{};
+    int update(const Frame &f) {
+        if (!f.side) {
+            paired = 0;
+            bits = 0;
+            std::fill_n(mask, 5, 0.f);
+        } else if (f.power > 1e-5f) {
+            for (int i = 0; i < 5; i++) {
+                float score = f.band[i] > .015f * f.power
+                                  ? std::clamp(.5f * db((f.music[i] + 1e-12f) / (f.band[i] + 1e-12f)),
+                                               -24.f, 18.f)
+                                  : -24;
+                mask[i] = lerp(mask[i], score, paired ? .09f : 1.f);
+            }
+            if (++paired >= 8) {
+                bits = 0;
+                for (int k = 0; k < 2; k++) {
+                    int best = -1;
+                    for (int i = 0; i < 5; i++)
+                        if (!(bits & (1 << i)) && mask[i] > 1 && (best < 0 || mask[i] > mask[best]))
+                            best = i;
+                    if (best >= 0)
+                        bits |= 1 << best;
+                }
+            }
+        }
+        return bits;
+    }
+};
 struct Advice {
     std::atomic<int> ticket{0}, progress{0}, status{0}, flags{0};
     std::atomic<float> level{0}, peak{0}, crest{0}, threshold{0}, tone[4]{};
-    std::atomic<int> masks{0};
+    std::atomic<int> masks{0}, resonanceHz{0};
+    std::atomic<float> display[bins]{};
     std::array<Frame, 128> fifo{};
     std::atomic<unsigned> rd{0}, wr{0};
     std::atomic<bool> stop{false};
@@ -86,40 +127,15 @@ struct Advice {
         fifo[w % fifo.size()] = f;
         wr = w + 1;
     }
-    int id = -1, used = 0, pauses = 0, windows = 0, paired = 0;
+    int id = -1, used = 0, pauses = 0, windows = 0;
     Frame active[80]{};
-    float noise = 0, mask[5]{};
+    float noise = 0;
     void drain() {
         while (rd.load() != wr.load()) {
             auto f = fifo[rd % fifo.size()];
             ++rd;
             if (f.ticket != ticket)
                 continue;
-            if (!f.side) {
-                paired = 0;
-                masks = 0;
-                std::fill_n(mask, 5, 0.f);
-            } else if (f.power > 1e-5f) {
-                for (int i = 0; i < 5; i++) {
-                    float score = f.band[i] > .015f * f.power
-                                      ? std::clamp(.5f * db((f.music[i] + 1e-12f) / (f.band[i] + 1e-12f)),
-                                                   -24.f, 18.f)
-                                      : -24;
-                    mask[i] = lerp(mask[i], score, paired ? .09f : 1.f);
-                }
-                if (++paired >= 8) {
-                    int bits = 0;
-                    for (int k = 0; k < 2; k++) {
-                        int best = -1;
-                        for (int i = 0; i < 5; i++)
-                            if (!(bits & (1 << i)) && mask[i] > 1 && (best < 0 || mask[i] > mask[best]))
-                                best = i;
-                        if (best >= 0)
-                            bits |= 1 << best;
-                    }
-                    masks = bits;
-                }
-            }
             if (status != 1)
                 continue;
             if (id != f.ticket) {
@@ -166,6 +182,24 @@ struct Advice {
         tone[1] = strength * std::clamp((-4 - band(1)) * .6f, -3.f, 0.f);
         tone[2] = strength * std::clamp((-7 - band(3)) * .55f, -3.f, 0.f);
         tone[3] = strength * std::clamp((-11 - band(4)) * .4f, -3.f, 0.f);
+        // Robust local prominence, restricted to the presence range. A persistent
+        // sung partial is not necessarily a defect, so cap this suggestion at 1 dB.
+        float strongest = 6.f;
+        int candidate = 0;
+        for (int i = 8; i <= 11; ++i) {
+            float prominence = median([i](const Frame &f) {
+                if (f.spectrum[i] < .015f * f.power) return 0.f;
+                float floor = .5f * (f.spectrum[i - 2] + f.spectrum[i + 2]);
+                return .5f * db(f.spectrum[i] / (floor + 1.e-10f));
+            });
+            if (prominence > strongest) {
+                strongest = prominence;
+                candidate = int(spectrumHz[i]);
+            }
+        }
+        resonanceHz = candidate;
+        if (candidate)
+            tone[2] = std::max(-3.f * strength, tone[2].load() - strength * unit((strongest - 6) / 6));
         level = l;
         crest = c;
         peak = db(pk);

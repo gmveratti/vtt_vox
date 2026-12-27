@@ -48,3 +48,10 @@ O motor em Engine.h independe do host. Controls.h define os IDs estáveis e pres
 Em Clean.h, use `vtt::clean_v1::Compressor`. Chame `prepare(sampleRate, maxBlock, channels)` antes do áudio, `reset()` para zerar a redução e `process(float* const* audio, int numSamples, const Params& params)` para processar canais planares in-place. Params recebe thresholdDb, ratio ≥ 1, kneeDb ≥ 0, attackMs e releaseMs positivos. A detecção é pelo maior pico absoluto entre canais. A envoltória suaviza a redução em dB. O método reduction() informa a redução positiva. Makeup, mix, automação e suavização de parâmetros pertencem ao wrapper. O núcleo não introduz latência.
 
 Consulte [VALIDATION.md](VALIDATION.md) para medições, limitações e roteiro de escuta.
+
+## Revisão de timbre e dinâmica
+
+- Em Detail → Layers, use **Velvet** para maior assimetria, **Edge** para mais drive simétrico ou **Bloom** para drive variável que recua nos ataques. O seletor atua na camada Harmonics. Comece em 32% e compare com H mute em volume igualado. O novo retorno é mais forte e altera também sessões anteriores.
+- Em Detail → Dynamics, **FET + Opto** troca o Clean por dois estágios vinculados em estéreo. O primeiro controla picos e o segundo nivela com memória. Threshold e Makeup permanecem ativos. Ratio, Attack, Release e Knee pertencem ao Clean. O modo serial usa tempos próprios e vem desligado. São aproximações comportamentais.
+- O visor de entrada acompanha 15 bandas de 95 Hz a 12,16 kHz. LEARN verifica picos persistentes na faixa de presença e limita a atenuação extra sugerida a 1 dB. Confira a sugestão antes de aplicar, pois uma nota sustentada pode parecer uma ressonância.
+- Com saída mono, Width e seus controles ficam inativos. Mix Listen calcula as duas regiões diretamente no motor a cada 100 ms. Apenas as sugestões de LEARN usam a fila em segundo plano.

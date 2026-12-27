@@ -1,4 +1,16 @@
-# Validação local · Windows x64
+# Revisão de DSP no PR 1
+
+Teste local em Linux, GCC 14, com `g++ -std=c++20 -O3 -Wall -Wextra Tests.cpp -o verify && ./verify`. Os 30 cenários e as regressões em Tests.cpp passaram. A execução regenera provas no diretório de trabalho. As imagens, WAVs, CSVs e RESULTS.log já versionados documentam a revisão Windows anterior. Gere as novas provas em uma pasta separada antes de comparar.
+
+- Width Solo em mono preservou a saída de referência amostra por amostra.
+- Com Mix Listen ativo, blocos de 64 com drenagem da fila e 1024 sem drenagem produziram resultados idênticos e diferentes do controle sem correção.
+- Os três perfis produziram sinais distintos. O modo serial alterou o sinal sem produzir valores não finitos. A análise sinalizou o pico persistente de teste em 3040 Hz.
+- Full Lead a 50% no teste sintético deu 2,73 dB de redução Clean e 6,82 dB em Density. O resíduo mono de Width ficou em −171,88 dBFS.
+- Nos WAVs de quatro segundos gerados por Proof.h, a diferença entre Harmonics e Density foi de −35,09 dB em relação a Density, antes −53,81 dB. Métrica de energia calculada por 10 log10(sum((H−D)²)/sum(D²)) sobre os dois canais PCM convertidos para ponto flutuante. Inclui o ajuste de nível. Não mede diretamente distorção ou qualidade perceptiva.
+
+Esta revisão ainda exige build JUCE no Windows, smoke, pluginval, DAW e avaliação auditiva em gravações reais. Compare em especial aspereza, acúmulo nos graves, ganho nas primeiras sílabas e preservação de ataques.
+
+# Histórico da primeira versão · Windows x64
 
 Compilação Release com MSVC 19.44, SDK Windows 10.0.26100, CMake 4.4.4 e JUCE 8.0.6. A primeira configuração, compilação final e validação usam
 
@@ -48,3 +60,4 @@ Não havia vozes ou instrumental autorizados no repositório. Os testes de sinai
 No sinal de quatro parciais a partir de 193 Hz, o primeiro Full Lead produziu 0,98 dB no Clean e 3,97 dB em Density. Com os thresholds em −26 e −31 dB, a média do último segundo a 50% chegou a 2,76 e 6,85 dB. O teste exige 2–4 e 6–10 dB para esse estímulo. O teste de congelamento inicialmente lia as 16 amostras finais ainda em trânsito. A verificação agora começa quando o silêncio alcança o detector alinhado.
 
 Os cinco estágios deram −18,7884 dBFS RMS ativo antes de quantizar os WAV. A rajada filtrada passou de −27,59 para −27,28 dBFS RMS na versão completa. A comparação não substitui escuta de consoantes reais.
+

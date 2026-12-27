@@ -108,7 +108,7 @@ template <int N> struct Oversampler {
         for (auto &v : h)
             v /= float(sum);
     }
-    float run(float in, float g, bool residual) {
+    float run(float in, float g, bool residual, float asymmetry = .32f) {
         for (int j = latency; j > 0; j--)
             x[j] = x[j - 1];
         x[0] = in;
@@ -119,7 +119,7 @@ template <int N> struct Oversampler {
                 v += h[k] * x[k / N];
             float z = v * N * g;
             float sh = std::tanh(z);
-            y[pos] = residual ? (sh + .32f * sh * sh - z) / g : sh / g;
+            y[pos] = residual ? (sh + asymmetry * sh * sh - z) / g : sh / g;
             if (j == 0) {
                 int n = pos;
                 for (float w : h) {
@@ -132,6 +132,29 @@ template <int N> struct Oversampler {
                 pos = 0;
         }
         return out;
+    }
+};
+// FET-inspired peak control followed by opto-inspired two-speed recovery.
+// Nominal times are design choices, not a circuit emulation.
+struct SerialDynamics {
+    float fet = 0, cell = 0, memory = 0;
+    float catchPeak, relax, charge, discharge, tail, exposure;
+    void prepare(float rate) {
+        catchPeak = coef(rate, .55f);
+        relax = coef(rate, 65);
+        charge = coef(rate, 10);
+        discharge = coef(rate, 75);
+        tail = coef(rate, 900);
+        exposure = coef(rate, 450);
+    }
+    float tick(float peakDb, float threshold) {
+        float target = std::clamp(.75f * (peakDb - threshold - 7), 0.f, 8.f);
+        fet = lerp(fet, target, target > fet ? catchPeak : relax);
+        float light = std::clamp(.5f * (peakDb - fet - threshold), 0.f, 6.f);
+        memory = lerp(memory, light, exposure);
+        float releaseRate = lerp(discharge, tail, unit(memory / 4));
+        cell = lerp(cell, light, light > cell ? charge : releaseRate);
+        return fet + cell;
     }
 };
 struct Ambience {
