@@ -1,0 +1,44 @@
+Start testing: Dec 27 16:43 Hora oficial do Brasil
+----------------------------------------------------------
+2/2 Testing: host
+2/2 Test: host
+Command: "./out/Release/smoke.exe"
+Directory: ./out
+"host" start time: Dec 27 16:43 Hora oficial do Brasil
+Output:
+----------------------------------------------------------
+state, isolation, latency and snapshots OK
+<end of output>
+Test time =   6.92 sec
+----------------------------------------------------------
+Test Passed.
+"host" end time: Dec 27 16:43 Hora oficial do Brasil
+"host" time elapsed: 00:00:06
+----------------------------------------------------------
+
+1/2 Testing: dsp
+1/2 Test: dsp
+Command: "./out/Release/verify.exe"
+Directory: ./out
+"dsp" start time: Dec 27 16:43 Hora oficial do Brasil
+Output:
+----------------------------------------------------------
+500 Hz delta -0.0073511 dB
+7000 Hz delta -6.00044 dB
+Width null -171.861 dBFS
+420 Hz -60.5553 dBFS
+630 Hz -57.426 dBFS
+alias 1k 2x -56.2189 4x -162.459 dBFS
+Pre-saturated incremental RMS -0.344553 dB
+Full Lead 50% GR 2.75878 dB, Density 6.84938 dB
+preset max step 0.00396098, 3.5 seconds mono rendered in 0.62307 s
+30 matrix cases passed
+<end of output>
+Test time =  39.60 sec
+----------------------------------------------------------
+Test Passed.
+"dsp" end time: Dec 27 16:43 Hora oficial do Brasil
+"dsp" time elapsed: 00:00:39
+----------------------------------------------------------
+
+End testing: Dec 27 16:43 Hora oficial do Brasil
